@@ -59,6 +59,8 @@ unsafe extern "C" fn on_ioctl(_device_object: PDEVICE_OBJECT, irp: PIRP) -> NTST
     if code == IOCTL_CENTRAL_PROCESS_START_STOP_NOTIFY {
         if irp.RequestorMode == KernelMode as i8 {
             dispatch_process_event(irp);
+        } else {
+            kd_print_ln!("central: IOCTL_CENTRAL_PROCESS_START_STOP_NOTIFY from user mode, ignore");
         }
     }
 
