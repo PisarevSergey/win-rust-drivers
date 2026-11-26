@@ -12,8 +12,10 @@ use core::panic::PanicInfo;
 
 use win::{
     _POOL_TYPE_NonPagedPoolNx as NonPagedPoolNx, DbgPrint, NTSTATUS, PCSTR, PDRIVER_OBJECT,
-    PUNICODE_STRING, STATUS_SUCCESS, kd_print_ln,
+    PUNICODE_STRING, STATUS_SUCCESS, ULONG_PTR, kd_print_ln,
 };
+
+const POOL_TAG: u32 = u32::from_be_bytes(*b"Cent");
 
 static mut DRIVER: driver::Driver = driver::Driver::new();
 
@@ -48,8 +50,9 @@ unsafe impl Sync for Allocator {}
 
 unsafe impl GlobalAlloc for Allocator {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let size = layout.size() as u64;
-        unsafe { win::ExAllocatePoolWithTag(NonPagedPoolNx, size, 0) as *mut u8 }
+        let size = layout.size() as ULONG_PTR;
+
+        unsafe { win::ExAllocatePoolWithTag(NonPagedPoolNx, size, POOL_TAG) as *mut u8 }
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, _layout: Layout) {
