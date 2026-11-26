@@ -2,6 +2,8 @@ use crate::auxiliary::*;
 
 mod process;
 
+pub use process::ProcessEvent;
+
 pub const CENTRAL_WIN32_NAME: &[u16] = wchar::wchz!(r"\\.\central_cdo");
 
 pub const IOCTL_CENTRAL_GET_EVENT: u32 =

@@ -6,10 +6,10 @@ pub enum ProcessEvent {
 
 #[repr(C)]
 pub struct ProcessStartInfo {
-    pid: u64,
+    pub pid: u64,
 }
 
 #[repr(C)]
 pub struct ProcessExitInfo {
-    pid: u64,
+    pub pid: u64,
 }
