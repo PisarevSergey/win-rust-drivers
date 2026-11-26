@@ -8,14 +8,17 @@ use win::{
 use sysmon_common::{IOCTL_CENTRAL_PROCESS_START_STOP_NOTIFY, ProcessEventType};
 
 use crate::control_device::{SymLink, try_create_device};
+use crate::events::SystemEvents;
 
 use core::option::Option;
+use core::result::Result;
 
 pub struct Driver {
     #[allow(dead_code)]
     symlink: Option<SymLink>,
     #[allow(dead_code)]
     cdo: Option<AutoDeleteDevice>,
+    events: Option<SystemEvents>,
 }
 
 impl Driver {
@@ -23,10 +26,11 @@ impl Driver {
         Self {
             cdo: None,
             symlink: None,
+            events: None,
         }
     }
 
-    pub fn try_create(driver: &mut DRIVER_OBJECT) -> core::result::Result<Self, NTSTATUS> {
+    pub fn try_create(driver: &mut DRIVER_OBJECT) -> Result<Self, NTSTATUS> {
         let cdo = try_create_device(driver)?;
         let symlink = SymLink::try_create()?;
 
@@ -39,6 +43,7 @@ impl Driver {
         Ok(Driver {
             cdo: Some(cdo),
             symlink: Some(symlink),
+            events: Some(SystemEvents::default()),
         })
     }
 }
