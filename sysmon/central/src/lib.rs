@@ -1,12 +1,18 @@
 #![no_std]
 
+extern crate alloc;
+
 mod control_device;
 mod driver;
+mod events;
 
+use core::alloc::{GlobalAlloc, Layout};
+use core::ffi::c_void;
 use core::panic::PanicInfo;
 
 use win::{
-    DbgPrint, NTSTATUS, PCSTR, PDRIVER_OBJECT, PUNICODE_STRING, STATUS_SUCCESS, kd_print_ln,
+    _POOL_TYPE_NonPagedPoolNx as NonPagedPoolNx, DbgPrint, NTSTATUS, PCSTR, PDRIVER_OBJECT,
+    PUNICODE_STRING, STATUS_SUCCESS, kd_print_ln,
 };
 
 static mut DRIVER: driver::Driver = driver::Driver::new();
@@ -35,3 +41,21 @@ unsafe extern "C" fn unload(driver_object: PDRIVER_OBJECT) {
 fn panic(_info: &PanicInfo) -> ! {
     unsafe { win::KeBugCheck(0xbadbad) }
 }
+
+struct Allocator {}
+
+unsafe impl Sync for Allocator {}
+
+unsafe impl GlobalAlloc for Allocator {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let size = layout.size() as u64;
+        unsafe { win::ExAllocatePoolWithTag(NonPagedPoolNx, size, 0) as *mut u8 }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, _layout: Layout) {
+        unsafe { win::ExFreePool(ptr as *mut c_void) };
+    }
+}
+
+#[global_allocator]
+static ALLOCATOR: Allocator = Allocator {};
