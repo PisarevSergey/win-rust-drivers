@@ -8,7 +8,7 @@ use win::{
 use sysmon_common::{IOCTL_CENTRAL_PROCESS_START_STOP_NOTIFY, ProcessEventType};
 
 use crate::control_device::{SymLink, try_create_device};
-use crate::events::{ProcessExitEvent, SystemEvent, SystemEvents};
+use crate::events::{ProcessExitEvent, ProcessStartEvent, SystemEvent, SystemEvents};
 
 use core::option::Option;
 use core::result::Result;
@@ -112,6 +112,11 @@ fn complete_irp_with_params(irp: &mut IRP, status: NTSTATUS, info: ULONG_PTR) ->
 }
 
 fn dispatch_process_event(irp: &IRP) {
+    let Some(ref mut events) = get_driver().events else {
+        kd_print_ln!("no system events collection exists");
+        return;
+    };
+
     let process_event = unsafe { irp.AssociatedIrp.SystemBuffer };
     let process_event = process_event as *const sysmon_common::ProcessNotify;
     let process_event = unsafe { &*process_event };
@@ -123,6 +128,15 @@ fn dispatch_process_event(irp: &IRP) {
             pid: process_event.pid,
         };
         let proc_exit = SystemEvent::ProcessExit(proc_exit);
+
+        match events.try_push_back(proc_exit) {
+            Ok(_) => {}
+            Err(_) => {
+                kd_print_ln!(
+                    "central: failed to insert process exxit event to event queue; event lost"
+                );
+            }
+        }
         return;
     };
 
@@ -144,4 +158,12 @@ fn dispatch_process_event(irp: &IRP) {
         &raw const image_path,
         &raw const command_line
     );
+
+    let proc_start = ProcessStartEvent {
+        pid: process_event.pid,
+    };
+    let proc_start = SystemEvent::ProcessStart(proc_start);
+    if let Err(_) = events.try_push_back(proc_start) {
+        kd_print_ln!("central: failed to insert process start event to event queue; event lost");
+    };
 }
