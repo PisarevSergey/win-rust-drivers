@@ -8,10 +8,20 @@ use win::{
 use sysmon_common::{IOCTL_CENTRAL_PROCESS_START_STOP_NOTIFY, ProcessEventType};
 
 use crate::control_device::{SymLink, try_create_device};
-use crate::events::{SystemEvents, ProcessExitEvent, SystemEvent};
+use crate::events::{ProcessExitEvent, SystemEvent, SystemEvents};
 
 use core::option::Option;
 use core::result::Result;
+
+static mut DRIVER: Driver = Driver::new();
+
+pub fn get_driver() -> &'static mut Driver {
+    unsafe { &mut *&raw mut DRIVER }
+}
+
+pub fn destroy_driver() {
+    unsafe { core::ptr::drop_in_place(&raw mut DRIVER) };
+}
 
 pub struct Driver {
     #[allow(dead_code)]
@@ -30,7 +40,7 @@ impl Driver {
         }
     }
 
-    pub fn try_create(driver: &mut DRIVER_OBJECT) -> Result<Self, NTSTATUS> {
+    pub fn init(&mut self, driver: &mut DRIVER_OBJECT) -> Result<(), NTSTATUS> {
         let cdo = try_create_device(driver)?;
         let symlink = SymLink::try_create()?;
 
@@ -40,11 +50,11 @@ impl Driver {
         driver.MajorFunction[IRP_MJ_DEVICE_CONTROL as usize] = Some(on_ioctl);
 
         kd_print_ln!("driver create success");
-        Ok(Driver {
-            cdo: Some(cdo),
-            symlink: Some(symlink),
-            events: Some(SystemEvents::default()),
-        })
+        self.cdo = Some(cdo);
+        self.symlink = Some(symlink);
+        self.events = Some(SystemEvents::default());
+
+        Ok(())
     }
 }
 
@@ -109,7 +119,9 @@ fn dispatch_process_event(irp: &IRP) {
     let ProcessEventType::Start(start_info) = process_event.event else {
         kd_print_ln!("central: process exit: pid - 0x%llx", process_event.pid);
 
-        let proc_exit = ProcessExitEvent{pid: process_event.pid};
+        let proc_exit = ProcessExitEvent {
+            pid: process_event.pid,
+        };
         let proc_exit = SystemEvent::ProcessExit(proc_exit);
         return;
     };

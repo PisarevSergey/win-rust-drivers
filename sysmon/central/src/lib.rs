@@ -17,8 +17,6 @@ use win::{
 
 const POOL_TAG: u32 = u32::from_be_bytes(*b"Cent");
 
-static mut DRIVER: driver::Driver = driver::Driver::new();
-
 #[unsafe(no_mangle)]
 extern "system" fn DriverEntry(driver: PDRIVER_OBJECT, reg_path: PUNICODE_STRING) -> NTSTATUS {
     kd_print_ln!("DriverEntry: driver - %p; reg path: %wZ", driver, reg_path);
@@ -26,9 +24,9 @@ extern "system" fn DriverEntry(driver: PDRIVER_OBJECT, reg_path: PUNICODE_STRING
     let driver = unsafe { &mut *driver };
     driver.DriverUnload = Some(unload);
 
-    match driver::Driver::try_create(driver) {
-        Ok(drv) => unsafe { DRIVER = drv },
-        Err(status) => return status,
+    if let Err(status) = driver::get_driver().init(driver) {
+        driver::destroy_driver();
+        return status;
     }
 
     STATUS_SUCCESS
@@ -36,7 +34,7 @@ extern "system" fn DriverEntry(driver: PDRIVER_OBJECT, reg_path: PUNICODE_STRING
 
 unsafe extern "C" fn unload(driver_object: PDRIVER_OBJECT) {
     kd_print_ln!("unloading driver %p", driver_object);
-    unsafe { core::ptr::drop_in_place(&raw mut DRIVER) };
+    driver::destroy_driver();
 }
 
 #[panic_handler]
