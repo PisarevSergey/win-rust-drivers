@@ -8,7 +8,7 @@ use win::{
 use sysmon_common::{IOCTL_CENTRAL_PROCESS_START_STOP_NOTIFY, ProcessEventType};
 
 use crate::control_device::{SymLink, try_create_device};
-use crate::events::SystemEvents;
+use crate::events::{SystemEvents, ProcessExitEvent, SystemEvent};
 
 use core::option::Option;
 use core::result::Result;
@@ -108,6 +108,9 @@ fn dispatch_process_event(irp: &IRP) {
 
     let ProcessEventType::Start(start_info) = process_event.event else {
         kd_print_ln!("central: process exit: pid - 0x%llx", process_event.pid);
+
+        let proc_exit = ProcessExitEvent{pid: process_event.pid};
+        let proc_exit = SystemEvent::ProcessExit(proc_exit);
         return;
     };
 
