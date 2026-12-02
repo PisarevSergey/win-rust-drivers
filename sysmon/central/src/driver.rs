@@ -66,13 +66,12 @@ unsafe extern "C" fn on_ioctl(_device_object: PDEVICE_OBJECT, irp: PIRP) -> NTST
 
     kd_print_ln!("central: ioctl 0x%x for device %p", code, _device_object);
 
-    if code == IOCTL_CENTRAL_PROCESS_START_STOP_NOTIFY {
-        if irp.RequestorMode == KernelMode as i8 {
-            dispatch_process_event(irp);
-        } else {
-            kd_print_ln!("central: IOCTL_CENTRAL_PROCESS_START_STOP_NOTIFY from user mode, ignore");
+    match code {
+        IOCTL_CENTRAL_PROCESS_START_STOP_NOTIFY => dispatch_process_event(irp),
+        _ => {
+            kd_print_ln!("unexpected ioctl 0x%x", code);
         }
-    }
+    };
 
     complete_irp_success(irp)
 }
@@ -112,6 +111,11 @@ fn complete_irp_with_params(irp: &mut IRP, status: NTSTATUS, info: ULONG_PTR) ->
 }
 
 fn dispatch_process_event(irp: &IRP) {
+    if irp.RequestorMode != KernelMode as i8 {
+        kd_print_ln!("central: IOCTL_CENTRAL_PROCESS_START_STOP_NOTIFY from user mode, ignore");
+        return;
+    }
+
     let Some(ref mut events) = get_driver().events else {
         kd_print_ln!("no system events collection exists");
         return;
