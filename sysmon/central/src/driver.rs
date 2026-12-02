@@ -8,14 +8,27 @@ use win::{
 use sysmon_common::{IOCTL_CENTRAL_PROCESS_START_STOP_NOTIFY, ProcessEventType};
 
 use crate::control_device::{SymLink, try_create_device};
+use crate::events::{ProcessExitEvent, ProcessStartEvent, SystemEvent, SystemEvents};
 
 use core::option::Option;
+use core::result::Result;
+
+static mut DRIVER: Driver = Driver::new();
+
+pub fn get_driver() -> &'static mut Driver {
+    unsafe { &mut *&raw mut DRIVER }
+}
+
+pub fn destroy_driver() {
+    unsafe { core::ptr::drop_in_place(&raw mut DRIVER) };
+}
 
 pub struct Driver {
     #[allow(dead_code)]
     symlink: Option<SymLink>,
     #[allow(dead_code)]
     cdo: Option<AutoDeleteDevice>,
+    events: Option<SystemEvents>,
 }
 
 impl Driver {
@@ -23,10 +36,11 @@ impl Driver {
         Self {
             cdo: None,
             symlink: None,
+            events: None,
         }
     }
 
-    pub fn try_create(driver: &mut DRIVER_OBJECT) -> core::result::Result<Self, NTSTATUS> {
+    pub fn init(&mut self, driver: &mut DRIVER_OBJECT) -> Result<(), NTSTATUS> {
         let cdo = try_create_device(driver)?;
         let symlink = SymLink::try_create()?;
 
@@ -36,10 +50,11 @@ impl Driver {
         driver.MajorFunction[IRP_MJ_DEVICE_CONTROL as usize] = Some(on_ioctl);
 
         kd_print_ln!("driver create success");
-        Ok(Driver {
-            cdo: Some(cdo),
-            symlink: Some(symlink),
-        })
+        self.cdo = Some(cdo);
+        self.symlink = Some(symlink);
+        self.events = Some(SystemEvents::default());
+
+        Ok(())
     }
 }
 
@@ -54,6 +69,8 @@ unsafe extern "C" fn on_ioctl(_device_object: PDEVICE_OBJECT, irp: PIRP) -> NTST
     if code == IOCTL_CENTRAL_PROCESS_START_STOP_NOTIFY {
         if irp.RequestorMode == KernelMode as i8 {
             dispatch_process_event(irp);
+        } else {
+            kd_print_ln!("central: IOCTL_CENTRAL_PROCESS_START_STOP_NOTIFY from user mode, ignore");
         }
     }
 
@@ -95,12 +112,31 @@ fn complete_irp_with_params(irp: &mut IRP, status: NTSTATUS, info: ULONG_PTR) ->
 }
 
 fn dispatch_process_event(irp: &IRP) {
+    let Some(ref mut events) = get_driver().events else {
+        kd_print_ln!("no system events collection exists");
+        return;
+    };
+
     let process_event = unsafe { irp.AssociatedIrp.SystemBuffer };
     let process_event = process_event as *const sysmon_common::ProcessNotify;
     let process_event = unsafe { &*process_event };
 
     let ProcessEventType::Start(start_info) = process_event.event else {
         kd_print_ln!("central: process exit: pid - 0x%llx", process_event.pid);
+
+        let proc_exit = ProcessExitEvent {
+            pid: process_event.pid,
+        };
+        let proc_exit = SystemEvent::ProcessExit(proc_exit);
+
+        match events.try_push_back(proc_exit) {
+            Ok(_) => {}
+            Err(_) => {
+                kd_print_ln!(
+                    "central: failed to insert process exxit event to event queue; event lost"
+                );
+            }
+        }
         return;
     };
 
@@ -122,4 +158,12 @@ fn dispatch_process_event(irp: &IRP) {
         &raw const image_path,
         &raw const command_line
     );
+
+    let proc_start = ProcessStartEvent {
+        pid: process_event.pid,
+    };
+    let proc_start = SystemEvent::ProcessStart(proc_start);
+    if let Err(_) = events.try_push_back(proc_start) {
+        kd_print_ln!("central: failed to insert process start event to event queue; event lost");
+    };
 }
